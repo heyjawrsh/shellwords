@@ -1,0 +1,76 @@
+namespace driver
+
+/// One question for the library. `split` reads `line`; `quote` reads `line`; the rest read `words`.
+@derive(std.Json)
+pub struct Case {
+    pub op: str
+    pub line: str
+    pub words: Vec<str>
+}
+
+/// The answer. `error` is "" on success. `line` and `echo` repeat the input, so the harness can tell
+/// a transport fault from a library fault.
+@derive(std.Json)
+pub struct Reply {
+    pub line: str
+    pub echo: Vec<str>
+    pub words: Vec<str>
+    pub text: str
+    pub error: str
+    pub at: u64
+}
+
+// ==== LIBRARY BOUNDARY: the only code that names `shellwords`. Adjust here if a signature moved. ====
+priv fn call_split(line: str, mut reply: Reply) {
+    match try shellwords.split(line) {
+        .Ok(words) => {
+            for w in words { reply.words.push(w.clone()) }
+        }
+        .Err(.UnterminatedQuote { at }) => {
+            reply.error = "UnterminatedQuote"
+            reply.at = at
+        }
+        .Err(.TrailingEscape { at }) => {
+            reply.error = "TrailingEscape"
+            reply.at = at
+        }
+    }
+}
+
+priv fn call_quote(word: str) -> str { shellwords.quote(word) }
+
+priv fn call_join(words: Vec<str>) -> str { shellwords.join(words) }
+// ==== END OF LIBRARY BOUNDARY ====
+
+priv fn answer(c: Case) -> Reply {
+    let reply = Reply { line: c.line.clone(), echo: c.words.clone(), words: [], text: "", error: "", at: 0 }
+    if c.op == "split" {
+        call_split(c.line, mut reply)
+    } else if c.op == "quote" {
+        reply.text = call_quote(c.line)
+    } else if c.op == "join" {
+        reply.text = call_join(c.words)
+    } else if c.op == "round" {
+        reply.text = call_join(c.words)
+        let line = reply.text.clone()
+        call_split(line, mut reply)
+    } else {
+        reply.error = "BadOp"
+    }
+    reply
+}
+
+/// `driver CASES.json START`: answers each case from START on as one JSON line on stdout, written before
+/// the next case runs, so a trap or a hang names the case that caused it.
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let cases = std.json.decode<Vec<Case>>(std.sys.Fs.read_text(args[0])?)?
+        let start = std.num.parse_u64(args[1])?
+        for i in start..cases.len() {
+            let out = std.json.encode(answer(cases[i]))
+            out.push("\n")
+            std.sys.Stdio.write_out(out)?
+        }
+    }
+}
