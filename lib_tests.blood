@@ -1,0 +1,92 @@
+namespace shellwords
+
+test "blanks separate words" {
+    assert split("a b")? == ["a", "b"]
+    assert split("a \t\n b")? == ["a", "b"]
+    assert split(" \t\na b\n\t ")? == ["a", "b"]
+}
+
+test "an empty or blank line has no words" {
+    assert split("")?.is_empty()
+    assert split(" ")?.is_empty()
+    assert split(" \t\n ")?.is_empty()
+}
+
+test "single quotes keep everything" {
+    assert split("'a b\tc\nd'")? == ["a b\tc\nd"]
+    assert split(r#"'\' '\\' '\n' '"' '$x`'"#)? == [r"\", r"\\", r"\n", r#"""#, r"$x`"]
+    assert split("'a\\\nb'")? == ["a\\\nb"]
+}
+
+test "double quotes drop a backslash only before the four specials" {
+    assert split(r#""a b's""#)? == ["a b's"]
+    assert split(r#""\\" "\"" "\$" "\`""#)? == [r"\", r#"""#, r"$", "`"]
+    assert split(r#""\a" "\'" "\ " "\é""#)? == [r"\a", r"\'", r"\ ", r"\é"]
+    assert split(r#""\\a" "\\\"" "\a\"""#)? == [r"\a", r#"\""#, r#"\a""#]
+}
+
+test "double quotes drop a backslash and newline" {
+    assert split("\"a\\\nb\"")? == ["ab"]
+    assert split("\"\\\n\"")? == [""]
+    assert split("\"a\nb\"")? == ["a\nb"]
+}
+
+test "an unquoted backslash makes the next character literal" {
+    assert split(r"a\ b \\ \' \a")? == ["a b", r"\", "'", "a"]
+    assert split(r#"\"a b\""#)? == [r#""a"#, r#"b""#]
+    assert split(r"\é\→x")? == ["é→x"]
+    assert split("\\\t")? == ["\t"]
+}
+
+test "an unquoted backslash and newline vanish" {
+    assert split("a\\\nb")? == ["ab"]
+    assert split("a \\\n b")? == ["a", "b"]
+    assert split("\\\n")?.is_empty()
+    assert split("a\\\n b\\\n")? == ["a", "b"]
+    assert split("''\\\n")? == [""]
+}
+
+test "adjacent pieces form one word" {
+    assert split(r#"a"b"'c'"#)? == ["abc"]
+    assert split(r#"'a b'\ "c d"e f"#)? == ["a b c de", "f"]
+}
+
+test "empty quotes are an empty word" {
+    assert split("''")? == [""]
+    assert split("a ''")? == ["a", ""]
+    assert split(r#""" '' b"#)? == ["", "", "b"]
+    assert split(r#"a''"""#)? == ["a"]
+}
+
+test "nothing else is special" {
+    assert split(r"$ ` * ? [ ] ~ # | & ; < > ( ) { } ! =")? == [
+        r"$", "`", "*", "?", "[", "]", "~", "#", "|", "&", ";", "<", ">", "(", ")", "{", "}", "!", "=",
+    ]
+    assert split(r"a|b #x $HOME a=b;c&&d>e")? == ["a|b", "#x", r"$HOME", "a=b;c&&d>e"]
+    assert split("a\rb\0c\x0bd")? == ["a\rb\0c\x0bd"]
+}
+
+test "an open quote fails at its own offset" {
+    assert (try split("'")) is .Err(.UnterminatedQuote(0))
+    assert (try split(r#"ab "c d"#)) is .Err(.UnterminatedQuote(3))
+    assert (try split(r#"'a' "b" 'c"#)) is .Err(.UnterminatedQuote(8))
+    assert (try split("é 'x")) is .Err(.UnterminatedQuote(3))
+}
+
+test "a backslash cannot close or outlive a quote" {
+    assert (try split(r"a 'b\")) is .Err(.UnterminatedQuote(2))
+    assert (try split(r#"a "b\"#)) is .Err(.UnterminatedQuote(2))
+    assert (try split(r#"a "b\""#)) is .Err(.UnterminatedQuote(2))
+}
+
+test "a trailing backslash fails at its own offset" {
+    assert (try split(r"\")) is .Err(.TrailingEscape(0))
+    assert (try split(r"ab \")) is .Err(.TrailingEscape(3))
+    assert (try split(r"é\\\")) is .Err(.TrailingEscape(4))
+    assert (try split(r"'a'\")) is .Err(.TrailingEscape(3))
+}
+
+test "words are cut at bytes but never inside a character" {
+    assert split("é 日本 '→ 🙂'")? == ["é", "日本", "→ 🙂"]
+    assert split("a\u{a0}b")? == ["a\u{a0}b"]
+}

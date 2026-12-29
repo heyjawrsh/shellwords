@@ -1,9 +1,73 @@
 namespace shellwords
 
-pub fn greet() -> str {
-    "hello from shellwords\n"
+/// Why `split` refused a line. `at` is a byte offset into the line.
+@derive(Copy)
+pub enum Error {
+    /// The quote opened at `at` is never closed.
+    UnterminatedQuote { at: u64 }
+    /// The line ends in an unquoted backslash, at `at`, with nothing after it to escape.
+    TrailingEscape { at: u64 }
 }
 
-test "greets" {
-    assert greet() == "hello from shellwords\n"
+/// Splits `line` into words by the quoting rules of `/bin/sh`.
+///
+/// It only removes quotes and backslashes. It does not expand variables, globs, `~` or
+/// command substitutions, and it does not recognise operators or comments: `$HOME`, `*`,
+/// `a|b` and `#x` all come back as written.
+pub fn split(line: str) -> Vec<str> fails { Error } {
+    let words: Vec<str> = []
+    let word = ""
+    // Tells an empty word (`''`) from no word at all.
+    let in_word = false
+    // The open quote character, or 0 outside quotes, and where it opened.
+    let open: u8 = 0
+    let open_at: u64 = 0
+    // line[start..i] belongs to `word` but is not copied yet.
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == '\\' && open != '\'' {
+            if i + 1 == line.len() {
+                if open == 0 { fail .TrailingEscape(i) }
+                break
+            }
+            let next = line.byte(i + 1)
+            if next == '\n' {
+                word.push(line[start..i])
+                start = i + 2
+            } else if open == 0 || next == '\\' || next == '"' || next == '$' || next == '`' {
+                word.push(line[start..i])
+                start = i + 1
+                in_word = true
+            }
+            i += 2
+            continue
+        }
+        if open != 0 {
+            if c == open {
+                word.push(line[start..i])
+                start = i + 1
+                open = 0
+            }
+        } else if c == '\'' || c == '"' {
+            word.push(line[start..i])
+            start = i + 1
+            in_word = true
+            open = c
+            open_at = i
+        } else if c == ' ' || c == '\t' || c == '\n' {
+            word.push(line[start..i])
+            start = i + 1
+            if in_word { words.push(std.mem.take(mut word)) }
+            in_word = false
+        } else {
+            in_word = true
+        }
+        i += 1
+    }
+    if open != 0 { fail .UnterminatedQuote(open_at) }
+    word.push(line[start..])
+    if in_word { words.push(move word) }
+    words
 }
