@@ -90,3 +90,65 @@ test "words are cut at bytes but never inside a character" {
     assert split("é 日本 '→ 🙂'")? == ["é", "日本", "→ 🙂"]
     assert split("a\u{a0}b")? == ["a\u{a0}b"]
 }
+
+test "plain words are not quoted" {
+    assert quote("abc") == "abc"
+    assert quote("AZaz09_@%+=:,./-") == "AZaz09_@%+=:,./-"
+}
+
+test "other words are single-quoted" {
+    assert quote("") == "''"
+    assert quote("a b") == "'a b'"
+    assert quote("é") == "'é'"
+    assert quote(r"a\b") == r"'a\b'"
+    assert quote("a\nb") == "'a\nb'"
+    assert quote(r#"a"b"#) == r#"'a"b'"#
+}
+
+test "every special character forces quotes" {
+    for c in awkward_chars() {
+        assert quote(c) == (if c == "'" { r#"''"'"''"# } else { "'$c'" })
+    }
+}
+
+test "a single quote is closed, double-quoted and reopened" {
+    assert quote("it's") == r#"'it'"'"'s'"#
+    assert quote("''") == r#"''"'"''"'"''"#
+}
+
+test "join puts one space between quoted words" {
+    assert join([]) == ""
+    assert join([""]) == "''"
+    assert join(["ls", "-l", "my file"]) == "ls -l 'my file'"
+    assert join(["a", "", "it's"]) == r#"a '' 'it'"'"'s'"#
+}
+
+test "split undoes join for awkward words" {
+    let words = awkward_chars()
+    for word in [
+        "", " ", "a b", " a ", "'", "''", r#"""#, r#"'"'"#, r"\", r"\\", r"a\", r"\'", "\n", "\\\n", "a\nb",
+        "\t", "a\tb", r"$HOME", "`ls`", "a|b", "#x", "é", "日本 語", "🙂'🙂", "\0",
+    ] {
+        words.push(word.clone())
+    }
+    for word in words {
+        assert split(quote(word))? == [word.clone()]
+    }
+    assert split(join(words))? == words
+}
+
+test "split undoes join for random words" (seed: u64, mut t: std.Tape) {
+    let words = t.vec(6) { mut t => if t.bool() { t.utf8(8) } else { awkward_word(mut t) } }
+    assert split(join(words))? == words
+}
+
+priv fn awkward_word(mut t: std.Tape) -> str {
+    let chars = awkward_chars()
+    let word = ""
+    for _ in 0..t.pick(6) { word.push(chars[t.pick(chars.len())]) }
+    word
+}
+
+priv fn awkward_chars() -> Vec<str> {
+    [" ", "\t", "\n", "'", r#"""#, r"\", r"$", "`", "*", "?", "[", "]", "~", "#", "|", "&", ";", "<", ">", "(", ")", "{", "}", "!"]
+}

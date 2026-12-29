@@ -71,3 +71,30 @@ pub fn split(line: str) -> Vec<str> fails { Error } {
     if in_word { words.push(move word) }
     words
 }
+
+/// Quotes `word` so that `split` and `/bin/sh` both read it back as exactly one word.
+///
+/// A word of only ASCII letters, digits and `_@%+=:,./-` comes back unchanged. The result is
+/// byte for byte what Python's `shlex.quote` returns.
+pub fn quote(word: str) -> str {
+    if !word.is_empty() && is_plain(word) { return word.clone() }
+    "'${word.replace("'", "'\"'\"'")}'"
+}
+
+/// Quotes each word and joins them with single spaces, so `split(join(words))` gives `words`.
+///
+/// The result is byte for byte what Python's `shlex.join` returns.
+pub fn join(words: [str]) -> str {
+    std.text.join([quote(word) for word in words], " ")
+}
+
+priv fn is_plain(word: str) -> bool {
+    let bytes: [u8] = word
+    for c in bytes {
+        match c {
+            '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-' => {}
+            _ => if !std.text.is_ascii_alnum(c) { return false },
+        }
+    }
+    true
+}
