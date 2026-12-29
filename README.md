@@ -2,7 +2,7 @@
 
 Splits a command line into words by `/bin/sh` quoting rules, and joins words back into a line that splits to the same words. Tested with Blood 0.0.26.
 
-    blood pkg add github:OWNER/blood-shellwords@v0.1.0
+    blood pkg add github:heyjawrsh/shellwords@v0.1.0
 
 ```blood
 fn add_verbose(line: str) -> str {
